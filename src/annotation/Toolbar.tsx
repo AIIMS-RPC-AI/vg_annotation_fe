@@ -1,6 +1,4 @@
 import {
-  createContext,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -63,10 +61,6 @@ export interface ToolbarProps {
   onToggleMarkers: () => void;
   /** The active outline is an eye view: list the Retina stamps first. */
   eyeView: boolean;
-  /** Wide container: the toolbar is split in two, render it once per `part`. */
-  vertical: boolean;
-  /** With `vertical`: "top" is the view and history bar, "side" the annotation tools column. */
-  part?: "top" | "side";
   /** Narrow editor: one row with the tool list, colour, history and a "more tools" panel. */
   phone: boolean;
   /** Phone: keep the image fixed (no pinch zoom or two-finger pan) while drawing or moving. */
@@ -112,9 +106,6 @@ function StampGlyph({ preset }: { preset: { tool: Tool; badge?: string } }) {
   );
 }
 
-/** Left-column mode: groups stack with horizontal dividers, buttons sit two to a row, popovers open rightwards. */
-const VerticalContext = createContext(false);
-
 const SELECT_STYLE: CSSProperties = { height: 36 };
 
 /** Groups are told apart by a divider and announced by aria-label only; a group never splits when the bar wraps. */
@@ -127,16 +118,11 @@ function Group({
   divider?: boolean;
   children: ReactNode;
 }) {
-  const vertical = useContext(VerticalContext);
   return (
     <div
       role="group"
       aria-label={label}
-      className={
-        vertical
-          ? `grid grid-cols-2 items-center justify-items-start gap-0.5 ${divider ? "border-t border-gray-300 pt-1" : ""}`
-          : `flex flex-wrap items-center gap-0.5 ${divider ? "border-l border-gray-300 pl-2" : ""}`
-      }
+      className={`flex flex-wrap items-center gap-0.5 ${divider ? "border-l border-gray-300 pl-2" : ""}`}
     >
       {children}
     </div>
@@ -186,7 +172,6 @@ export function Popover(p: {
     up: false,
     max: 420,
   });
-  const vertical = useContext(VerticalContext);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -238,14 +223,10 @@ export function Popover(p: {
           style={{
             position: "absolute",
             zIndex: 30,
-            ...(vertical
-              ? { top: 0, left: "100%", marginLeft: 4 }
-              : {
-                  ...(p.scroll && room.up
-                    ? { bottom: "100%", marginBottom: 4 }
-                    : { top: "100%", marginTop: 4 }),
-                  ...(alignRight ? { right: 0 } : { left: 0 }),
-                }),
+            ...(p.scroll && room.up
+              ? { bottom: "100%", marginBottom: 4 }
+              : { top: "100%", marginTop: 4 }),
+            ...(alignRight ? { right: 0 } : { left: 0 }),
             width: "max-content",
             maxWidth: "min(260px, calc(100vw - 16px))",
             ...(p.scroll ? { maxHeight: room.max, overflowY: "auto" } : {}),
@@ -906,11 +887,7 @@ export function Toolbar(p: ToolbarProps) {
       />
     </Group>
   );
-  const side = p.vertical && p.part === "side";
-  const showTop = !p.vertical || p.part === "top";
-  const showSide = !p.vertical || p.part === "side";
   if (p.readOnly) {
-    if (!showTop) return null;
     return (
       <div role="toolbar" aria-label={t("anno__toolbar")} className="flex">
         {viewGroup}
@@ -920,238 +897,223 @@ export function Toolbar(p: ToolbarProps) {
   if (p.phone) {
     const activeTool = isDrawingTool(p.tool) ? p.tool : "freeform";
     return (
-      <VerticalContext.Provider value={false}>
-        <div className="space-y-1">
-          <div
-            role="toolbar"
-            aria-label={t("anno__toolbar")}
-            className="flex flex-nowrap items-center justify-between gap-1"
+      <div className="space-y-1">
+        <div
+          role="toolbar"
+          aria-label={t("anno__toolbar")}
+          className="flex flex-nowrap items-center justify-between gap-1"
+          // Same width in one-view and all-views mode; a phone card is about this wide anyway.
+          style={{ maxWidth: 320 }}
+        >
+          <Popover
+            label={t("anno__tools")}
+            trigger={
+              <span className="text-primary">
+                {activeStamp ? (
+                  <StampGlyph preset={activeStamp} />
+                ) : (
+                  <Icon name={activeTool} />
+                )}
+              </span>
+            }
           >
+            {(close) => (
+              <ToolList
+                tool={p.tool}
+                stamp={p.stamp}
+                eyeView={p.eyeView}
+                onTool={p.onTool}
+                onStamp={p.onStamp}
+                close={close}
+              />
+            )}
+          </Popover>
+          {/* Seven fixed buttons fit CARE's narrow form card; colour and redo live in More. */}
+          <IconButton
+            icon="undo"
+            label={t("anno__undo")}
+            disabled={!p.canUndo}
+            onClick={p.onUndo}
+          />
+          <IconButton
+            icon={p.viewLocked ? "lock" : "unlock"}
+            label={t("anno__lock_view")}
+            pressed={p.viewLocked}
+            onClick={p.onToggleViewLock}
+          />
+          <IconButton
+            icon="move"
+            label={t("anno__move_mark")}
+            pressed={p.moveMode}
+            disabled={!p.markSelected}
+            onClick={p.onToggleMove}
+          />
+          {finishCancel}
+          <Popover
+            label={t("anno__more")}
+            scroll
+            trigger={<Icon name="more" />}
+          >
+            {(close) => (
+              <>
+                <Section label={t("anno__colour")} disabled={!drawing}>
+                  {colourChoices}
+                </Section>
+                <Section label={t("anno__group_history")}>
+                  <IconButton
+                    icon="redo"
+                    label={t("anno__redo")}
+                    disabled={!p.canRedo}
+                    onClick={p.onRedo}
+                  />
+                </Section>
+                <Section label={t("anno__width")} disabled={!stroked}>
+                  {widthChoices}
+                </Section>
+                <Section label={t("anno__line_style")} disabled={!stroked}>
+                  {styleChoices}
+                </Section>
+                <Section label={t("anno__corner")} disabled={!stroked}>
+                  {cornerChoices}
+                </Section>
+                <Section label={t("anno__fill")} disabled={!fillable}>
+                  {fillChoices}
+                </Section>
+                <Section label={t("anno__text_size")} disabled={!usesText}>
+                  {sizeChoices}
+                </Section>
+                <Section label={t("anno__group_view")}>
+                  <button
+                    type="button"
+                    className={`${ICON_BUTTON} ${OFF} gap-1 px-2 text-xs`}
+                    style={{ height: 36 }}
+                    onClick={() => {
+                      p.onZoom("fit");
+                      close();
+                    }}
+                  >
+                    <Icon name="fit" />
+                    {t("anno__zoom_fit")}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${ICON_BUTTON} gap-1 px-2 text-xs ${p.showMarkers ? ON : OFF}`}
+                    style={{ height: 36 }}
+                    aria-pressed={p.showMarkers}
+                    onClick={p.onToggleMarkers}
+                  >
+                    <Icon name="markers" />
+                    {t("anno__markers")}
+                  </button>
+                </Section>
+                <ClearButton
+                  inline
+                  disabled={!p.canClear}
+                  count={p.markCount}
+                  view={p.viewName}
+                  onClear={p.onClear}
+                  onDone={close}
+                />
+              </>
+            )}
+          </Popover>
+        </div>
+        {usesText && <TextField value={p.textContent} onChange={p.onText} />}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      <div
+        className={"flex flex-wrap items-center gap-x-2 gap-y-1"}
+        role="toolbar"
+        aria-label={t("anno__toolbar")}
+      >
+        {viewGroup}
+        <>
+          <Group label={t("anno__group_draw")}>
+            {DRAW_TOOLS.map(toolButton)}
             <Popover
-              label={t("anno__tools")}
+              label={t("anno__stamp")}
               trigger={
-                <span className="text-primary">
+                <span className={activeStamp ? "text-primary" : undefined}>
                   {activeStamp ? (
                     <StampGlyph preset={activeStamp} />
                   ) : (
-                    <Icon name={activeTool} />
+                    <Icon name="stamp" />
                   )}
                 </span>
               }
             >
-              {(close) => (
-                <ToolList
-                  tool={p.tool}
-                  stamp={p.stamp}
-                  eyeView={p.eyeView}
-                  onTool={p.onTool}
-                  onStamp={p.onStamp}
-                  close={close}
-                />
-              )}
-            </Popover>
-            {/* Seven fixed buttons fit CARE's narrow form card; colour and redo live in More. */}
-            <IconButton
-              icon="undo"
-              label={t("anno__undo")}
-              disabled={!p.canUndo}
-              onClick={p.onUndo}
-            />
-            <IconButton
-              icon={p.viewLocked ? "lock" : "unlock"}
-              label={t("anno__lock_view")}
-              pressed={p.viewLocked}
-              onClick={p.onToggleViewLock}
-            />
-            <IconButton
-              icon="move"
-              label={t("anno__move_mark")}
-              pressed={p.moveMode}
-              disabled={!p.markSelected}
-              onClick={p.onToggleMove}
-            />
-            {finishCancel}
-            <Popover
-              label={t("anno__more")}
-              scroll
-              trigger={<Icon name="more" />}
-            >
-              {(close) => (
-                <>
-                  <Section label={t("anno__colour")} disabled={!drawing}>
-                    {colourChoices}
-                  </Section>
-                  <Section label={t("anno__group_history")}>
-                    <IconButton
-                      icon="redo"
-                      label={t("anno__redo")}
-                      disabled={!p.canRedo}
-                      onClick={p.onRedo}
-                    />
-                  </Section>
-                  <Section label={t("anno__width")} disabled={!stroked}>
-                    {widthChoices}
-                  </Section>
-                  <Section label={t("anno__line_style")} disabled={!stroked}>
-                    {styleChoices}
-                  </Section>
-                  <Section label={t("anno__corner")} disabled={!stroked}>
-                    {cornerChoices}
-                  </Section>
-                  <Section label={t("anno__fill")} disabled={!fillable}>
-                    {fillChoices}
-                  </Section>
-                  <Section label={t("anno__text_size")} disabled={!usesText}>
-                    {sizeChoices}
-                  </Section>
-                  <Section label={t("anno__group_view")}>
-                    <button
-                      type="button"
-                      className={`${ICON_BUTTON} ${OFF} gap-1 px-2 text-xs`}
-                      style={{ height: 36 }}
-                      onClick={() => {
-                        p.onZoom("fit");
-                        close();
-                      }}
-                    >
-                      <Icon name="fit" />
-                      {t("anno__zoom_fit")}
-                    </button>
-                    <button
-                      type="button"
-                      className={`${ICON_BUTTON} gap-1 px-2 text-xs ${p.showMarkers ? ON : OFF}`}
-                      style={{ height: 36 }}
-                      aria-pressed={p.showMarkers}
-                      onClick={p.onToggleMarkers}
-                    >
-                      <Icon name="markers" />
-                      {t("anno__markers")}
-                    </button>
-                  </Section>
-                  <ClearButton
-                    inline
-                    disabled={!p.canClear}
-                    count={p.markCount}
-                    view={p.viewName}
-                    onClear={p.onClear}
-                    onDone={close}
-                  />
-                </>
-              )}
-            </Popover>
-          </div>
-          {usesText && <TextField value={p.textContent} onChange={p.onText} />}
-        </div>
-      </VerticalContext.Provider>
-    );
-  }
-  return (
-    <VerticalContext.Provider value={side}>
-      <div className="space-y-1">
-        <div
-          className={
-            side ? "space-y-1" : "flex flex-wrap items-center gap-x-2 gap-y-1"
-          }
-          role="toolbar"
-          aria-label={t("anno__toolbar")}
-        >
-          {showTop && viewGroup}
-          {showSide && (
-            <>
-              <Group label={t("anno__group_draw")} divider={!p.vertical}>
-                {DRAW_TOOLS.map(toolButton)}
-                <Popover
-                  label={t("anno__stamp")}
-                  trigger={
-                    <span className={activeStamp ? "text-primary" : undefined}>
-                      {activeStamp ? (
-                        <StampGlyph preset={activeStamp} />
-                      ) : (
-                        <Icon name="stamp" />
-                      )}
-                    </span>
-                  }
-                >
-                  <StampList
-                    stamp={p.stamp}
-                    eyeView={p.eyeView}
-                    onStamp={p.onStamp}
-                  />
-                </Popover>
-                {finishCancel}
-              </Group>
-              <Group label={t("anno__group_text")}>
-                {TEXT_TOOLS.map(toolButton)}
-                <Popover
-                  label={t("anno__text_size")}
-                  disabled={!usesText}
-                  trigger={<span className="text-sm font-semibold">Aa</span>}
-                >
-                  {sizeChoices}
-                </Popover>
-              </Group>
-              <Group label={t("anno__group_outline")}>
-                {colourPopover}
-                <Popover
-                  label={t("anno__width")}
-                  disabled={!stroked}
-                  trigger={
-                    <LinePreview
-                      style="solid"
-                      width={Math.min(p.pen.width, 6)}
-                    />
-                  }
-                >
-                  {widthChoices}
-                </Popover>
-                <Popover
-                  label={t("anno__line_style")}
-                  disabled={!stroked}
-                  trigger={<LinePreview style={strokeStyle} width={2} />}
-                >
-                  {styleChoices}
-                </Popover>
-                <Popover
-                  label={t("anno__corner")}
-                  disabled={!stroked}
-                  trigger={
-                    <Icon
-                      name={
-                        p.pen.corner === "sharp" ? "cornerSharp" : "cornerRound"
-                      }
-                    />
-                  }
-                >
-                  {cornerChoices}
-                </Popover>
-                <Popover
-                  label={t("anno__fill")}
-                  disabled={!fillable}
-                  trigger={
-                    <FillPreview pattern={fillPattern} color={fillColour} />
-                  }
-                >
-                  {fillChoices}
-                </Popover>
-              </Group>
-            </>
-          )}
-          {showTop && (
-            <Group label={t("anno__group_history")}>
-              {historyButtons}
-              <ClearButton
-                disabled={!p.canClear}
-                count={p.markCount}
-                view={p.viewName}
-                onClear={p.onClear}
+              <StampList
+                stamp={p.stamp}
+                eyeView={p.eyeView}
+                onStamp={p.onStamp}
               />
-            </Group>
-          )}
-        </div>
-        {usesText && !p.vertical && (
-          <TextField value={p.textContent} onChange={p.onText} />
-        )}
+            </Popover>
+            {finishCancel}
+          </Group>
+          <Group label={t("anno__group_text")}>
+            {TEXT_TOOLS.map(toolButton)}
+            <Popover
+              label={t("anno__text_size")}
+              disabled={!usesText}
+              trigger={<span className="text-sm font-semibold">Aa</span>}
+            >
+              {sizeChoices}
+            </Popover>
+          </Group>
+          <Group label={t("anno__group_outline")}>
+            {colourPopover}
+            <Popover
+              label={t("anno__width")}
+              disabled={!stroked}
+              trigger={
+                <LinePreview style="solid" width={Math.min(p.pen.width, 6)} />
+              }
+            >
+              {widthChoices}
+            </Popover>
+            <Popover
+              label={t("anno__line_style")}
+              disabled={!stroked}
+              trigger={<LinePreview style={strokeStyle} width={2} />}
+            >
+              {styleChoices}
+            </Popover>
+            <Popover
+              label={t("anno__corner")}
+              disabled={!stroked}
+              trigger={
+                <Icon
+                  name={
+                    p.pen.corner === "sharp" ? "cornerSharp" : "cornerRound"
+                  }
+                />
+              }
+            >
+              {cornerChoices}
+            </Popover>
+            <Popover
+              label={t("anno__fill")}
+              disabled={!fillable}
+              trigger={<FillPreview pattern={fillPattern} color={fillColour} />}
+            >
+              {fillChoices}
+            </Popover>
+          </Group>
+        </>
+        <Group label={t("anno__group_history")}>
+          {historyButtons}
+          <ClearButton
+            disabled={!p.canClear}
+            count={p.markCount}
+            view={p.viewName}
+            onClear={p.onClear}
+          />
+        </Group>
       </div>
-    </VerticalContext.Provider>
+      {usesText && <TextField value={p.textContent} onChange={p.onText} />}
+    </div>
   );
 }

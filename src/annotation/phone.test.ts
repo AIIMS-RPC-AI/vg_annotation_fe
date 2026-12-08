@@ -4,13 +4,12 @@ import { test } from "node:test";
 import { TOOLS } from "./model.ts";
 import { layoutMode, PHONE_TOOLS, phoneTool } from "./phone.ts";
 
-test("layoutMode switches at 480 and 720 px", () => {
+test("layoutMode switches at 480 px", () => {
   assert.equal(layoutMode(0), "phone");
   assert.equal(layoutMode(375), "phone");
   assert.equal(layoutMode(479), "phone");
   assert.equal(layoutMode(480), "narrow");
-  assert.equal(layoutMode(719), "narrow");
-  assert.equal(layoutMode(720), "wide");
+  assert.equal(layoutMode(1200), "narrow");
 });
 
 test("the phone tool list is every drawing tool plus the stamp entry, once", () => {
