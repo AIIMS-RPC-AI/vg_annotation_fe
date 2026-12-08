@@ -15,6 +15,7 @@ import {
   DEFAULT_PEN,
   effectiveTool,
   emptyView,
+  isDrawingTool,
   LAYOUTS,
   nextZoom,
   penFromPreset,
@@ -26,7 +27,7 @@ import {
   type UiTool,
 } from "./model.ts";
 import { layoutMode, phoneTool, type LayoutMode } from "./phone.ts";
-import { loadOutlineUri } from "./svgLoader.ts";
+import { loadOutlineUri, outlineText } from "./svgLoader.ts";
 import { SYMBOL_SETS } from "./symbolData.ts";
 import { TEMPLATE_AREA } from "./templateAreas.ts";
 import {
@@ -192,6 +193,11 @@ export function AnnotationCanvas({
     activeChip.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active?.id]);
 
+  /** The outline saved with the answer for this view, if any: markup plus the size it was drawn at. */
+  const savedOutline = (id: string) => {
+    const bg = doc?.views.find((x) => x.background.imageId === id)?.background;
+    return bg?.svg ? bg : undefined;
+  };
   const store = (
     ids: readonly string[],
     lay: Layout,
@@ -202,7 +208,19 @@ export function AnnotationCanvas({
         lay,
         ids.flatMap((id) => {
           const view = findView(id);
-          return view ? [{ ...emptyView(view), layers: layersFor(id) }] : [];
+          if (!view) return [];
+          // Keep the outline the marks were drawn on: the one already saved, else the bundled
+          // file as loaded now (a view with marks was shown, so its markup is in memory).
+          const saved = savedOutline(id);
+          if (saved) return [{ background: saved, layers: layersFor(id) }];
+          const base = emptyView(view).background;
+          const svg = outlineText(view.asset);
+          return [
+            {
+              background: svg ? { ...base, svg } : base,
+              layers: layersFor(id),
+            },
+          ];
         }),
       ),
     );
@@ -324,9 +342,13 @@ export function AnnotationCanvas({
     moveMode: moving,
     // Un-pressing Move is "done": it also drops the selection.
     onToggleMove: () => (moving ? selectMark(null) : setMoveMode(true)),
-    canFinish: draftState.canFinish,
+    // Done: finishes a shape in progress, otherwise puts the drawing tool down.
+    canFinish: draftState.canFinish || isDrawingTool(tool),
     canCancel: draftState.canCancel,
-    onFinish: () => draftControls.current?.finish(),
+    onFinish: () =>
+      draftState.canFinish
+        ? draftControls.current?.finish()
+        : pickTool("select"),
     onCancel: () => draftControls.current?.cancel(),
     viewName: label(active),
     markCount: activeLayers.length,
@@ -545,6 +567,7 @@ export function AnnotationCanvas({
           >
             {(layout === 1 ? [active] : shown).map((v) => {
               const keep = layersOf(v.id).length > 0 || enabledState.length < 2;
+              const saved = savedOutline(v.id);
               return (
                 <div key={v.id} data-view-id={v.id}>
                   {/* The toolbar sits right above the active view. Side by side, the other views get an
@@ -563,7 +586,12 @@ export function AnnotationCanvas({
                     </div>
                   )}
                   <ViewCanvas
-                    view={v}
+                    view={
+                      saved
+                        ? { ...v, width: saved.width, height: saved.height }
+                        : v
+                    }
+                    savedSvg={saved?.svg}
                     layers={layersOf(v.id)}
                     caption={tabLabel(v)}
                     overlay={

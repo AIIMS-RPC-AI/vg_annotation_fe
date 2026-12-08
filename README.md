@@ -21,7 +21,7 @@ Payload v3 (no v2 reader; the format is still in development):
     { "background": { "imageId": "retina-posterior-pole-os", "width": 1200, "height": 1200 }, "layers": [] } ] }
 ```
 
-One `views` entry per enabled view (marks or not), unique `imageId`, coordinates normalized to that view. An answer with no marks anywhere is cleared, not stored.
+One `views` entry per enabled view (marks or not), unique `imageId`, coordinates normalized to that view. An answer with no marks anywhere is cleared, not stored. Each view also stores `background.svg`, the outline markup it was drawn on (plain SVG, at most 200k characters; Postgres compresses it on disk). Read and edit mode draw the saved outline, so a later change to the bundled file cannot misplace old marks; answers without it fall back to the bundled outline.
 
 ## Features (ported from the EMR annotator)
 

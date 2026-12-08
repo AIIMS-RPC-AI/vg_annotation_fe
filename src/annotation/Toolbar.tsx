@@ -908,7 +908,13 @@ export function Toolbar(p: ToolbarProps) {
           <Popover
             label={t("anno__tools")}
             trigger={
-              <span className="text-primary">
+              <span
+                className={
+                  activeStamp || isDrawingTool(p.tool)
+                    ? "text-primary"
+                    : "text-gray-400"
+                }
+              >
                 {activeStamp ? (
                   <StampGlyph preset={activeStamp} />
                 ) : (

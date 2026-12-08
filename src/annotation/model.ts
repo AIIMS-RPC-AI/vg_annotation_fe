@@ -142,9 +142,15 @@ export type Layer =
   | CircleLayer
   | RectangleLayer;
 
-/** One drawn view: the outline it sits on and its marks. */
+/** Longest stored outline accepted (characters); the largest bundled outline is about 28k. */
+export const MAX_SVG_CHARS = 200_000;
+
+/**
+ * One drawn view: the outline it sits on and its marks. `svg` is the outline's own markup as
+ * drawn on, stored so the drawing can be reproduced even if the bundled outline changes later.
+ */
 export interface AnnotationView {
-  background: { imageId: string; width: number; height: number };
+  background: { imageId: string; width: number; height: number; svg?: string };
   layers: readonly Layer[];
 }
 
@@ -516,6 +522,10 @@ function isView(value: unknown): value is AnnotationView {
     typeof bg.imageId === "string" &&
     isPositive(bg.width) &&
     isPositive(bg.height) &&
+    (bg.svg === undefined ||
+      (typeof bg.svg === "string" &&
+        bg.svg.length <= MAX_SVG_CHARS &&
+        bg.svg.trimStart().startsWith("<"))) &&
     Array.isArray(v.layers) &&
     v.layers.every(isLayer)
   );
@@ -710,7 +720,10 @@ export function translateLayer(layer: Layer, dx: number, dy: number): Layer {
     case "arrow":
     case "rectangle":
     case "callout":
-      return { ...layer, points: [move(layer.points[0]), move(layer.points[1])] };
+      return {
+        ...layer,
+        points: [move(layer.points[0]), move(layer.points[1])],
+      };
     case "freeform":
       return { ...layer, strokes: layer.strokes.map((s) => s.map(move)) };
     default:
@@ -767,7 +780,8 @@ function layerHit(layer: Layer, p: Point, tol: number): boolean {
       );
     }
     default: {
-      const strokes = layer.tool === "freeform" ? layer.strokes : [layer.points];
+      const strokes =
+        layer.tool === "freeform" ? layer.strokes : [layer.points];
       const closed = layer.tool === "polygon";
       return strokes.some((pts) => {
         if (closed && insidePolygon(p, pts)) return true;

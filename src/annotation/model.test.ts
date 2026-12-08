@@ -10,6 +10,7 @@ import {
   emptyView,
   isDrawingTool,
   markCount,
+  MAX_SVG_CHARS,
   MAX_UNDO,
   parseAnnotation,
   pushHistory,
@@ -49,6 +50,17 @@ test("round-trips a multi-view document, each view keeping its own layers", () =
 test("composeDocument clears the answer when no view has a mark", () => {
   assert.equal(composeDocument(1, [emptyView(view)]), null);
   assert.equal(composeDocument(1, []), null);
+});
+
+test("keeps the outline markup saved with a view; rejects non-markup or oversized outlines", () => {
+  const bg = { ...emptyView(view).background, svg: '<svg viewBox="0 0 1200 1200"><circle r="5"/></svg>' };
+  const raw = (svg: unknown) => JSON.stringify({ version: 3, layout: 1, views: [{ background: { ...bg, svg }, layers: [] }] });
+  assert.equal(parseAnnotation(raw(bg.svg))?.views[0].background.svg, bg.svg);
+  assert.equal(parseAnnotation(raw(42)), null);
+  assert.equal(parseAnnotation(raw("not markup")), null);
+  assert.equal(parseAnnotation(raw(`<svg>${"x".repeat(MAX_SVG_CHARS)}</svg>`)), null);
+  // Older answers without a stored outline still parse.
+  assert.ok(parseAnnotation(JSON.stringify({ version: 3, layout: 1, views: [emptyView(view)] })));
 });
 
 test("rejects empty, malformed, old-version and out-of-range payloads", () => {

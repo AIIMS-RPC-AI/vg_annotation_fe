@@ -20,8 +20,8 @@ test("the phone tool list is every drawing tool plus the stamp entry, once", () 
   assert.equal(PHONE_TOOLS.filter((x) => x === "stamp").length, 1);
 });
 
-test("phoneTool replaces select and pan only", () => {
-  assert.equal(phoneTool("select"), "freeform");
-  assert.equal(phoneTool("pan"), "freeform");
+test("phoneTool turns pan into the idle select state and keeps the rest", () => {
+  assert.equal(phoneTool("select"), "select");
+  assert.equal(phoneTool("pan"), "select");
   assert.equal(phoneTool("callout"), "callout");
 });
