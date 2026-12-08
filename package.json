@@ -9,6 +9,7 @@
     "dev": "node dev.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "sync:emr": "node scripts/sync-emr-anatomy.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\""
   },

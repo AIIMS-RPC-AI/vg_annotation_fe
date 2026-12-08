@@ -22,7 +22,7 @@ export function LayerPattern({
   const kind = layer.fillPattern;
   if (!kind || kind === "none") return null;
   const size = PATTERN_SIZE * scale;
-  const common = { stroke: layer.color, strokeWidth: scale * 1.5 };
+  const common = { stroke: layer.fillColor ?? layer.color, strokeWidth: scale * 1.5 };
   return (
     <pattern id={id} width={size} height={size} patternUnits="userSpaceOnUse">
       {kind === "lattice" ? (
@@ -68,7 +68,7 @@ export function LayerShape({
     stroke: layer.color,
     strokeWidth: sw,
     strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
+    strokeLinejoin: layer.corner === "sharp" ? ("miter" as const) : ("round" as const),
     strokeDasharray:
       layer.strokeStyle === "dashed" ? `${sw * 3} ${sw * 2.5}` : undefined,
   };
@@ -130,6 +130,23 @@ export function LayerShape({
         </g>
       );
     }
+    case "rectangle": {
+      const [a, b] = layer.points;
+      const w = Math.abs(b.x - a.x) * width;
+      const h = Math.abs(b.y - a.y) * height;
+      const r = layer.corner === "sharp" ? 0 : Math.min(w, h) * 0.15;
+      return (
+        <rect
+          x={Math.min(a.x, b.x) * width}
+          y={Math.min(a.y, b.y) * height}
+          width={w}
+          height={h}
+          rx={r}
+          fill={filled}
+          {...stroke}
+        />
+      );
+    }
     case "circle":
       return (
         <ellipse
@@ -144,21 +161,32 @@ export function LayerShape({
     case "curve":
     case "polygon":
     case "freeform": {
-      const closed = layer.tool === "polygon" || !!layer.closed;
-      const d =
-        layer.tool === "curve"
-          ? smoothPath(layer.points, width, height)
-          : `M${layer.points.map(px).join(" L")}` + (closed ? " Z" : "");
-      const ticks =
+      const closed =
+        layer.tool === "polygon" || (layer.tool === "freeform" && !!layer.closed);
+      const strokes = layer.tool === "freeform" ? layer.strokes : [layer.points];
+      const tick =
         layer.strokeStyle === "sutured" || layer.strokeStyle === "stapled"
-          ? tickSegments(layer.points, layer.strokeStyle, closed, width, height)
-          : [];
+          ? layer.strokeStyle
+          : null;
       return (
         <g>
-          <path d={d} fill={closed ? filled : "none"} {...stroke} />
-          {ticks.map(([x1, y1, x2, y2], i) => (
-            <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} {...stroke} />
-          ))}
+          {strokes.map((pts, n) => {
+            const d =
+              layer.tool === "curve"
+                ? smoothPath(pts, width, height)
+                : `M${pts.map(px).join(" L")}` + (closed ? " Z" : "");
+            return (
+              <g key={n}>
+                <path d={d} fill={closed ? filled : "none"} {...stroke} />
+                {tick &&
+                  tickSegments(pts, tick, closed, width, height).map(
+                    ([x1, y1, x2, y2], i) => (
+                      <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} {...stroke} />
+                    ),
+                  )}
+              </g>
+            );
+          })}
         </g>
       );
     }

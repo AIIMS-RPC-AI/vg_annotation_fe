@@ -3,53 +3,56 @@
  * stored `layers` array (1-based, hidden layers included), so a mark keeps its number until
  * the list is reordered or an earlier mark is deleted, as in EMR.
  */
-import type { AnnotationDocument, Layer, Point } from "./model.ts";
+import type { Layer, Point } from "./model.ts";
+
+/** Anything that carries layers: one drawn view. */
+type WithLayers = { layers: readonly Layer[] };
 
 export const layerVisible = (layer: Layer): boolean => layer.visible !== false;
 
-const withLayers = (
-  doc: AnnotationDocument,
-  layers: readonly Layer[],
-): AnnotationDocument => ({ ...doc, layers });
+const withLayers = <T extends WithLayers>(doc: T, layers: readonly Layer[]): T => ({
+  ...doc,
+  layers,
+});
 
-const mapLayer = (
-  doc: AnnotationDocument,
+const mapLayer = <T extends WithLayers>(
+  doc: T,
   id: string,
   change: (layer: Layer) => Layer,
-): AnnotationDocument =>
+): T =>
   doc.layers.some((l) => l.id === id)
     ? withLayers(doc, doc.layers.map((l) => (l.id === id ? change(l) : l)))
     : doc;
 
-export const renameLayer = (
-  doc: AnnotationDocument,
+export const renameLayer = <T extends WithLayers>(
+  doc: T,
   id: string,
   label: string,
-): AnnotationDocument => mapLayer(doc, id, (l) => ({ ...l, label: label.trim() }));
+): T => mapLayer(doc, id, (l) => ({ ...l, label: label.trim() }));
 
-export const toggleLayer = (
-  doc: AnnotationDocument,
+export const toggleLayer = <T extends WithLayers>(
+  doc: T,
   id: string,
-): AnnotationDocument =>
+): T =>
   mapLayer(doc, id, (l) => ({ ...l, visible: !layerVisible(l) }));
 
-export const setAllVisible = (
-  doc: AnnotationDocument,
+export const setAllVisible = <T extends WithLayers>(
+  doc: T,
   visible: boolean,
-): AnnotationDocument =>
+): T =>
   withLayers(doc, doc.layers.map((l) => ({ ...l, visible })));
 
-export const removeLayer = (
-  doc: AnnotationDocument,
+export const removeLayer = <T extends WithLayers>(
+  doc: T,
   id: string,
-): AnnotationDocument => withLayers(doc, doc.layers.filter((l) => l.id !== id));
+): T => withLayers(doc, doc.layers.filter((l) => l.id !== id));
 
 /** Swap a layer with its neighbour; a no-op at either end. */
-export function moveLayer(
-  doc: AnnotationDocument,
+export function moveLayer<T extends WithLayers>(
+  doc: T,
   id: string,
   direction: "up" | "down",
-): AnnotationDocument {
+): T {
   const from = doc.layers.findIndex((l) => l.id === id);
   const to = from + (direction === "up" ? -1 : 1);
   if (from < 0 || to < 0 || to >= doc.layers.length) return doc;
@@ -80,6 +83,8 @@ function anchorOf(layer: Layer, left: boolean): Point {
     case "arrow":
     case "callout":
       return layer.points[1];
+    case "freeform":
+      return layer.strokes[0][0];
     default:
       return layer.points[0];
   }

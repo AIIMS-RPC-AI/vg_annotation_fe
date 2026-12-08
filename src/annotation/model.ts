@@ -8,8 +8,18 @@
  * never silently reinterpret the same points.
  */
 
-/** v2 of the EMR contract: required `background` with intrinsic dimensions. */
-export const ANNOTATION_SCHEMA_VERSION = 2 as const;
+/**
+ * v3: one document holds several views, each with its own background (intrinsic size) and
+ * layers in that view's normalized coordinates. There is no v2 reader: the format is still in
+ * development, so older stored drawings are not migrated.
+ */
+export const ANNOTATION_SCHEMA_VERSION = 3 as const;
+
+/** Canvases per row, 1-up or 2-up; the clinician's choice is stored in the document. */
+export const LAYOUTS = [1, 2] as const;
+export type Layout = (typeof LAYOUTS)[number];
+export const isLayout = (value: unknown): value is Layout =>
+  LAYOUTS.some((l) => l === value);
 
 export const TOOLS = [
   "freeform",
@@ -18,19 +28,28 @@ export const TOOLS = [
   "callout",
   "curve",
   "circle",
+  "rectangle",
   "polygon",
   "text",
 ] as const;
 export type Tool = (typeof TOOLS)[number];
 
-/** `pan` only scrolls a zoomed view; it never creates a layer. */
-export const UI_TOOLS = ["pan", ...TOOLS] as const;
+/** `select` and `pan` never create a layer; `pan` scrolls a zoomed view. */
+export const UI_TOOLS = ["select", "pan", ...TOOLS] as const;
 export type UiTool = (typeof UI_TOOLS)[number];
+
+export const isDrawingTool = (tool: UiTool): tool is Tool =>
+  (TOOLS as readonly UiTool[]).includes(tool);
+
+/** A locked canvas ignores the drawing tool: a drag pans instead of drawing. */
+export const effectiveTool = (tool: UiTool, locked: boolean): UiTool =>
+  locked ? "pan" : tool;
 
 /** Tools whose marks are areas, so a fill pattern means something. */
 export const FILLABLE_TOOLS: ReadonlySet<Tool> = new Set([
   "polygon",
   "circle",
+  "rectangle",
   "freeform",
 ]);
 /** Tools drawn by clicking successive points rather than dragging. */
@@ -39,8 +58,17 @@ export const CLICK_TOOLS: ReadonlySet<UiTool> = new Set(["polygon", "curve"]);
 export const STROKE_STYLES = ["solid", "dashed", "sutured", "stapled"] as const;
 export type StrokeStyle = (typeof STROKE_STYLES)[number];
 
-export const FILL_PATTERNS = ["none", "hatch", "crosshatch", "lattice"] as const;
+export const FILL_PATTERNS = [
+  "none",
+  "hatch",
+  "crosshatch",
+  "lattice",
+] as const;
 export type FillPattern = (typeof FILL_PATTERNS)[number];
+
+/** How corners and joins are drawn; absent on a layer means "round". */
+export const CORNERS = ["round", "sharp"] as const;
+export type Corner = (typeof CORNERS)[number];
 
 export interface Point {
   x: number;
@@ -53,10 +81,14 @@ interface LayerCommon {
   label: string;
   color: string;
   strokeWidth: number;
-  /** Absent means visible; older v2 payloads never carried it. */
+  /** Absent means visible. */
   visible?: boolean;
   strokeStyle?: StrokeStyle;
   fillPattern?: FillPattern;
+  /** Absent means round; stored only when sharp. */
+  corner?: Corner;
+  /** Colour of the fill pattern; absent means the stroke colour. */
+  fillColor?: string;
 }
 
 export interface TextLayer extends LayerCommon {
@@ -76,10 +108,18 @@ export interface CalloutLayer extends LayerCommon {
   text: string;
   fontSize: number;
 }
-/** `closed` is kept for older payloads that stored closed shapes as freeform; `polygon` is always closed. */
+/** `polygon` is always closed. */
 export interface PathLayer extends LayerCommon {
-  tool: "curve" | "polygon" | "freeform";
+  tool: "curve" | "polygon";
   points: readonly Point[];
+}
+/**
+ * One mark made of one or more pen strokes (each a polyline, at least 2 points). `closed` only
+ * serves the live polygon preview and is never stored.
+ */
+export interface FreeformLayer extends LayerCommon {
+  tool: "freeform";
+  strokes: readonly (readonly Point[])[];
   closed?: boolean;
 }
 export interface CircleLayer extends LayerCommon {
@@ -88,12 +128,31 @@ export interface CircleLayer extends LayerCommon {
   radiusX: number;
   radiusY: number;
 }
-export type Layer = TextLayer | LineLayer | CalloutLayer | PathLayer | CircleLayer;
+/** Axis-aligned box given by two opposite corners (rounded corners via `corner`). */
+export interface RectangleLayer extends LayerCommon {
+  tool: "rectangle";
+  points: readonly [Point, Point];
+}
+export type Layer =
+  | TextLayer
+  | LineLayer
+  | CalloutLayer
+  | PathLayer
+  | FreeformLayer
+  | CircleLayer
+  | RectangleLayer;
 
-export interface AnnotationDocument {
-  schemaVersion: typeof ANNOTATION_SCHEMA_VERSION;
+/** One drawn view: the outline it sits on and its marks. */
+export interface AnnotationView {
   background: { imageId: string; width: number; height: number };
   layers: readonly Layer[];
+}
+
+export interface AnnotationDocument {
+  version: typeof ANNOTATION_SCHEMA_VERSION;
+  layout: Layout;
+  /** One entry per enabled view, marks or not; imageIds are unique. */
+  views: readonly AnnotationView[];
 }
 
 /** One stamp: a tool plus the style it draws with. The canvas knows no clinical meaning. */
@@ -105,6 +164,8 @@ export interface SymbolPreset {
   fillPattern?: FillPattern;
   colour?: string;
   width?: number;
+  /** Short letters shown as the stamp's icon where the tool glyph alone would be ambiguous. */
+  badge?: string;
 }
 export interface SymbolSet {
   id: string;
@@ -117,6 +178,8 @@ export interface Pen {
   width: number;
   strokeStyle?: StrokeStyle;
   fillPattern?: FillPattern;
+  fillColor?: string;
+  corner?: Corner;
   fontSize: number;
   label: string;
 }
@@ -148,16 +211,35 @@ export const DEFAULT_TEXT = "Text";
 const MIN_DRAG = 0.01;
 const DECIMATE = 0.004;
 
-export function emptyDocument(view: {
+export function emptyView(view: {
   id: string;
   width: number;
   height: number;
-}): AnnotationDocument {
+}): AnnotationView {
   return {
-    schemaVersion: ANNOTATION_SCHEMA_VERSION,
     background: { imageId: view.id, width: view.width, height: view.height },
     layers: [],
   };
+}
+
+/** Marks across every view. */
+export const markCount = (doc: AnnotationDocument): number =>
+  doc.views.reduce((sum, v) => sum + v.layers.length, 0);
+
+/**
+ * The document to store, or null when no view has a mark: an answer with nothing drawn is
+ * cleared rather than saved as empty views.
+ */
+export function composeDocument(
+  layout: Layout,
+  views: readonly AnnotationView[],
+): AnnotationDocument | null {
+  const doc: AnnotationDocument = {
+    version: ANNOTATION_SCHEMA_VERSION,
+    layout,
+    views,
+  };
+  return markCount(doc) ? doc : null;
 }
 
 export const clampUnit = (value: number): number =>
@@ -203,6 +285,28 @@ export function extendPolygon(
   return { action: "update", points: [...points, p] };
 }
 
+/** A pen stroke ready to store: clamped, decimated; null when it is too short to be deliberate. */
+export function freeformStroke(gesture: readonly Point[]): Point[] | null {
+  const path = simplifyPath(gesture.map(unit));
+  return path.length < 2 || pathLength(path) < MIN_DRAG ? null : path;
+}
+
+/** One freeform mark from several strokes (the pen lifted between them); null when none counts. */
+export function buildFreeform(
+  strokes: readonly (readonly Point[])[],
+  pen: Pen,
+  id: string,
+): Layer | null {
+  const kept = strokes.flatMap((s) => {
+    const stroke = freeformStroke(s);
+    return stroke ? [stroke] : [];
+  });
+  const first = buildLayer("freeform", kept[0] ?? [], pen, id);
+  return first && first.tool === "freeform"
+    ? { ...first, strokes: kept }
+    : null;
+}
+
 /**
  * Turn a finished gesture into a layer. Returns null for an accidental click (too short), so
  * the caller never stores an invisible mark. `text` feeds the text and callout tools.
@@ -224,23 +328,52 @@ export function buildLayer(
     label: tool === "text" || tool === "callout" ? content : pen.label,
     color: pen.color,
     strokeWidth: pen.width,
-    ...(pen.strokeStyle && tool !== "text" ? { strokeStyle: pen.strokeStyle } : {}),
-    ...(pen.fillPattern && pen.fillPattern !== "none" && FILLABLE_TOOLS.has(tool)
-      ? { fillPattern: pen.fillPattern }
+    ...(pen.corner === "sharp" && tool !== "text"
+      ? { corner: pen.corner }
+      : {}),
+    ...(pen.strokeStyle && tool !== "text"
+      ? { strokeStyle: pen.strokeStyle }
+      : {}),
+    ...(pen.fillPattern &&
+    pen.fillPattern !== "none" &&
+    FILLABLE_TOOLS.has(tool)
+      ? {
+          fillPattern: pen.fillPattern,
+          ...(pen.fillColor && pen.fillColor !== pen.color
+            ? { fillColor: pen.fillColor }
+            : {}),
+        }
       : {}),
   };
   switch (tool) {
     case "text":
-      return { ...common, tool, point: first, text: content, fontSize: pen.fontSize };
+      return {
+        ...common,
+        tool,
+        point: first,
+        text: content,
+        fontSize: pen.fontSize,
+      };
     case "line":
     case "arrow":
       return distance(first, last) < MIN_DRAG
         ? null
         : { ...common, tool, points: [first, last] };
+    case "rectangle":
+      return Math.abs(first.x - last.x) < MIN_DRAG ||
+        Math.abs(first.y - last.y) < MIN_DRAG
+        ? null
+        : { ...common, tool, points: [first, last] };
     case "callout":
       return distance(first, last) < MIN_DRAG
         ? null
-        : { ...common, tool, points: [first, last], text: content, fontSize: pen.fontSize };
+        : {
+            ...common,
+            tool,
+            points: [first, last],
+            text: content,
+            fontSize: pen.fontSize,
+          };
     case "circle": {
       const radiusX = round(Math.abs(last.x - first.x) / 2);
       const radiusY = round(Math.abs(last.y - first.y) / 2);
@@ -249,16 +382,17 @@ export function buildLayer(
         : {
             ...common,
             tool,
-            center: unit({ x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 }),
+            center: unit({
+              x: (first.x + last.x) / 2,
+              y: (first.y + last.y) / 2,
+            }),
             radiusX,
             radiusY,
           };
     }
     case "freeform": {
-      const path = simplifyPath(points);
-      return path.length < 2 || pathLength(path) < MIN_DRAG
-        ? null
-        : { ...common, tool, points: path };
+      const stroke = freeformStroke(gesture);
+      return stroke ? { ...common, tool, strokes: [stroke] } : null;
     }
     case "curve":
       return points.length < 2 || pathLength(points) < MIN_DRAG
@@ -285,6 +419,12 @@ export function pushHistory<T>(past: readonly T[], entry: T): T[] {
   return [...past, entry].slice(-MAX_UNDO);
 }
 
+/** Free zoom from pinch or Ctrl/⌘+scroll, kept within the button steps' range. */
+export const clampZoom = (z: number): number =>
+  Math.round(
+    Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1], Math.max(ZOOM_STEPS[0], z)),
+  );
+
 export function nextZoom(current: number, direction: "in" | "out"): number {
   const steps: readonly number[] = ZOOM_STEPS;
   return direction === "in"
@@ -297,7 +437,10 @@ const isPositive = (v: unknown): v is number =>
 const isUnit = (v: unknown): v is number =>
   typeof v === "number" && v >= 0 && v <= 1;
 const isPoint = (v: unknown): v is Point =>
-  !!v && typeof v === "object" && isUnit((v as Point).x) && isUnit((v as Point).y);
+  !!v &&
+  typeof v === "object" &&
+  isUnit((v as Point).x) &&
+  isUnit((v as Point).y);
 const isPoints = (v: unknown, min: number, max = Infinity): boolean =>
   Array.isArray(v) && v.length >= min && v.length <= max && v.every(isPoint);
 
@@ -313,6 +456,13 @@ function isLayer(value: unknown): value is Layer {
     return false;
   if (l.visible !== undefined && typeof l.visible !== "boolean") return false;
   if (
+    l.corner !== undefined &&
+    !(CORNERS as readonly unknown[]).includes(l.corner)
+  )
+    return false;
+  if (l.fillColor !== undefined && typeof l.fillColor !== "string")
+    return false;
+  if (
     l.strokeStyle !== undefined &&
     !(STROKE_STYLES as readonly unknown[]).includes(l.strokeStyle)
   )
@@ -324,9 +474,12 @@ function isLayer(value: unknown): value is Layer {
     return false;
   switch (l.tool) {
     case "text":
-      return isPoint(l.point) && typeof l.text === "string" && isPositive(l.fontSize);
+      return (
+        isPoint(l.point) && typeof l.text === "string" && isPositive(l.fontSize)
+      );
     case "line":
     case "arrow":
+    case "rectangle":
       return isPoints(l.points, 2, 2);
     case "callout":
       return (
@@ -335,6 +488,11 @@ function isLayer(value: unknown): value is Layer {
         isPositive(l.fontSize)
       );
     case "freeform":
+      return (
+        Array.isArray(l.strokes) &&
+        l.strokes.length >= 1 &&
+        l.strokes.every((s) => isPoints(s, 2))
+      );
     case "curve":
       return isPoints(l.points, 2);
     case "polygon":
@@ -349,7 +507,21 @@ function isLayer(value: unknown): value is Layer {
 export const serializeAnnotation = (doc: AnnotationDocument): string =>
   JSON.stringify(doc);
 
-/** Parse a stored answer. Anything that is not a valid v2 document is null, never a throw. */
+function isView(value: unknown): value is AnnotationView {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Partial<AnnotationView>;
+  const bg = v.background;
+  return (
+    !!bg &&
+    typeof bg.imageId === "string" &&
+    isPositive(bg.width) &&
+    isPositive(bg.height) &&
+    Array.isArray(v.layers) &&
+    v.layers.every(isLayer)
+  );
+}
+
+/** Parse a stored answer. Anything that is not a valid v3 document is null, never a throw. */
 export function parseAnnotation(
   raw: string | null | undefined,
 ): AnnotationDocument | null {
@@ -362,15 +534,14 @@ export function parseAnnotation(
   }
   if (!parsed || typeof parsed !== "object") return null;
   const doc = parsed as Partial<AnnotationDocument>;
-  const bg = doc.background;
   if (
-    doc.schemaVersion !== ANNOTATION_SCHEMA_VERSION ||
-    !Array.isArray(doc.layers) ||
-    !bg ||
-    typeof bg.imageId !== "string" ||
-    !isPositive(bg.width) ||
-    !isPositive(bg.height) ||
-    !doc.layers.every(isLayer)
+    doc.version !== ANNOTATION_SCHEMA_VERSION ||
+    !isLayout(doc.layout) ||
+    !Array.isArray(doc.views) ||
+    !doc.views.length ||
+    !doc.views.every(isView) ||
+    new Set(doc.views.map((v) => v.background.imageId)).size !==
+      doc.views.length
   )
     return null;
   return doc as AnnotationDocument;
@@ -478,7 +649,148 @@ export function calloutLabel(
   const dy = layer.points[1].y * height - ty;
   const gap = 8 * (width / 1000);
   if (Math.abs(dx) >= Math.abs(dy) * 0.6) {
-    return { x: dx >= 0 ? tx - gap : tx + gap, y: ty, anchor: dx >= 0 ? "end" : "start" };
+    return {
+      x: dx >= 0 ? tx - gap : tx + gap,
+      y: ty,
+      anchor: dx >= 0 ? "end" : "start",
+    };
   }
-  return { x: tx, y: dy >= 0 ? ty - gap : ty + gap + layer.fontSize * (width / 1000), anchor: "middle" };
+  return {
+    x: tx,
+    y: dy >= 0 ? ty - gap : ty + gap + layer.fontSize * (width / 1000),
+    anchor: "middle",
+  };
+}
+
+interface Bounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** The coordinates a layer owns (the circle's edge included), for moving and hit-testing. */
+function layerBounds(layer: Layer): Bounds {
+  if (layer.tool === "circle") {
+    const { center: c, radiusX: rx, radiusY: ry } = layer;
+    return { minX: c.x - rx, minY: c.y - ry, maxX: c.x + rx, maxY: c.y + ry };
+  }
+  const pts =
+    layer.tool === "text"
+      ? [layer.point]
+      : layer.tool === "freeform"
+        ? layer.strokes.flat()
+        : layer.points;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  return {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  };
+}
+
+/**
+ * Shift a mark by (dx, dy) in normalized units. The delta is clamped so the whole mark stays
+ * inside 0..1 (the shape is never squeezed); a zero effective move returns the same object.
+ */
+export function translateLayer(layer: Layer, dx: number, dy: number): Layer {
+  const b = layerBounds(layer);
+  const mx = Math.min(1 - b.maxX, Math.max(-b.minX, dx));
+  const my = Math.min(1 - b.maxY, Math.max(-b.minY, dy));
+  if (!mx && !my) return layer;
+  const move = (p: Point): Point => unit({ x: p.x + mx, y: p.y + my });
+  switch (layer.tool) {
+    case "text":
+      return { ...layer, point: move(layer.point) };
+    case "circle":
+      return { ...layer, center: move(layer.center) };
+    case "line":
+    case "arrow":
+    case "rectangle":
+    case "callout":
+      return { ...layer, points: [move(layer.points[0]), move(layer.points[1])] };
+    case "freeform":
+      return { ...layer, strokes: layer.strokes.map((s) => s.map(move)) };
+    default:
+      return { ...layer, points: layer.points.map(move) };
+  }
+}
+
+/** Distance from `p` to the segment a-b. */
+function segmentDistance(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2
+    ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+    : 0;
+  return distance(p, { x: a.x + t * dx, y: a.y + t * dy });
+}
+
+const insidePolygon = (p: Point, pts: readonly Point[]): boolean =>
+  pts.reduce((inside, a, i) => {
+    const b = pts[(i + 1) % pts.length];
+    return a.y > p.y !== b.y > p.y &&
+      p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
+      ? !inside
+      : inside;
+  }, false);
+
+function layerHit(layer: Layer, p: Point, tol: number): boolean {
+  switch (layer.tool) {
+    case "circle": {
+      const { center: c, radiusX: rx, radiusY: ry } = layer;
+      return (
+        ((p.x - c.x) / (rx + tol)) ** 2 + ((p.y - c.y) / (ry + tol)) ** 2 <= 1
+      );
+    }
+    case "text": {
+      // Baseline-left anchored; the extent is an estimate (0.55 em per character, one em tall).
+      const em = layer.fontSize / 1000;
+      const { x, y } = layer.point;
+      return (
+        p.x >= x - tol &&
+        p.x <= x + layer.text.length * em * 0.55 + tol &&
+        p.y >= y - em - tol &&
+        p.y <= y + tol
+      );
+    }
+    case "rectangle": {
+      const b = layerBounds(layer);
+      return (
+        p.x >= b.minX - tol &&
+        p.x <= b.maxX + tol &&
+        p.y >= b.minY - tol &&
+        p.y <= b.maxY + tol
+      );
+    }
+    default: {
+      const strokes = layer.tool === "freeform" ? layer.strokes : [layer.points];
+      const closed = layer.tool === "polygon";
+      return strokes.some((pts) => {
+        if (closed && insidePolygon(p, pts)) return true;
+        const n = closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < n; i++) {
+          if (segmentDistance(p, pts[i], pts[(i + 1) % pts.length]) <= tol)
+            return true;
+        }
+        return false;
+      });
+    }
+  }
+}
+
+/** Id of the topmost visible mark within `tolerance` (normalized) of `point`, or null. */
+export function hitLayer(
+  layers: readonly Layer[],
+  point: Point,
+  tolerance: number,
+): string | null {
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const l = layers[i];
+    if (l.visible !== false && layerHit(l, point, tolerance)) return l.id;
+  }
+  return null;
 }

@@ -5,7 +5,7 @@ import type { SymbolSet } from "./model.ts";
 export const SYMBOL_SETS: readonly SymbolSet[] = [
   {
     "id": "general-findings",
-    "label": "General findings",
+    "label": "Findings",
     "presets": [
       {
         "id": "finding-inflammation",
@@ -67,6 +67,111 @@ export const SYMBOL_SETS: readonly SymbolSet[] = [
         "tool": "polygon",
         "colour": "#7f1d1d",
         "width": 4
+      },
+      {
+        "id": "finding-bleeding",
+        "label": "Bleeding",
+        "tool": "freeform",
+        "colour": "#b91c1c",
+        "width": 4,
+        "badge": "Bl"
+      },
+      {
+        "id": "finding-haematoma",
+        "label": "Haematoma",
+        "tool": "circle",
+        "fillPattern": "hatch",
+        "colour": "#9f1239",
+        "width": 2,
+        "badge": "Ha"
+      },
+      {
+        "id": "finding-abscess",
+        "label": "Abscess",
+        "tool": "circle",
+        "fillPattern": "hatch",
+        "colour": "#b45309",
+        "width": 2,
+        "badge": "Ab"
+      },
+      {
+        "id": "finding-fistula",
+        "label": "Fistula",
+        "tool": "curve",
+        "colour": "#be123c",
+        "width": 3,
+        "badge": "Fi"
+      },
+      {
+        "id": "finding-sinus-tract",
+        "label": "Sinus tract",
+        "tool": "curve",
+        "strokeStyle": "dashed",
+        "colour": "#be123c",
+        "width": 2,
+        "badge": "Si"
+      },
+      {
+        "id": "finding-necrosis",
+        "label": "Necrosis",
+        "tool": "polygon",
+        "fillPattern": "lattice",
+        "colour": "#111827",
+        "width": 2,
+        "badge": "Ne"
+      },
+      {
+        "id": "finding-gangrene",
+        "label": "Gangrene",
+        "tool": "polygon",
+        "fillPattern": "crosshatch",
+        "colour": "#111827",
+        "width": 3,
+        "badge": "Gn"
+      },
+      {
+        "id": "finding-pressure-ulcer",
+        "label": "Pressure ulcer",
+        "tool": "circle",
+        "fillPattern": "hatch",
+        "colour": "#7f1d1d",
+        "width": 3,
+        "badge": "PU"
+      },
+      {
+        "id": "finding-oedema",
+        "label": "Oedema",
+        "tool": "polygon",
+        "strokeStyle": "dashed",
+        "fillPattern": "lattice",
+        "colour": "#0369a1",
+        "width": 2,
+        "badge": "Oe"
+      },
+      {
+        "id": "finding-fracture",
+        "label": "Fracture",
+        "tool": "line",
+        "colour": "#111827",
+        "width": 3,
+        "badge": "Fx"
+      },
+      {
+        "id": "finding-deformity",
+        "label": "Deformity",
+        "tool": "curve",
+        "strokeStyle": "dashed",
+        "colour": "#7c3aed",
+        "width": 3,
+        "badge": "De"
+      },
+      {
+        "id": "finding-foreign-body",
+        "label": "Foreign body",
+        "tool": "polygon",
+        "colour": "#111827",
+        "width": 3,
+        "badge": "FB"
       },
       {
         "id": "finding-laceration",
@@ -257,6 +362,147 @@ export const SYMBOL_SETS: readonly SymbolSet[] = [
         "tool": "arrow",
         "colour": "#0369a1",
         "width": 3
+      },
+      {
+        "id": "surgery-drain-in-situ",
+        "label": "Drain in situ",
+        "tool": "curve",
+        "colour": "#0369a1",
+        "width": 3,
+        "badge": "DI"
+      },
+      {
+        "id": "surgery-anastomosis",
+        "label": "Anastomosis",
+        "tool": "line",
+        "strokeStyle": "sutured",
+        "colour": "#15803d",
+        "width": 3,
+        "badge": "An"
+      },
+      {
+        "id": "surgery-colostomy",
+        "label": "Colostomy",
+        "tool": "circle",
+        "colour": "#b45309",
+        "width": 3,
+        "badge": "C"
+      },
+      {
+        "id": "surgery-ileostomy",
+        "label": "Ileostomy",
+        "tool": "circle",
+        "colour": "#b45309",
+        "width": 3,
+        "badge": "I"
+      },
+      {
+        "id": "surgery-urostomy",
+        "label": "Urostomy (ileal conduit)",
+        "tool": "circle",
+        "colour": "#b45309",
+        "width": 3,
+        "badge": "U"
+      },
+      {
+        "id": "surgery-tracheostomy",
+        "label": "Tracheostomy",
+        "tool": "circle",
+        "colour": "#b45309",
+        "width": 3,
+        "badge": "T"
+      },
+      {
+        "id": "surgery-gastrostomy",
+        "label": "Gastrostomy (PEG)",
+        "tool": "circle",
+        "colour": "#b45309",
+        "width": 3,
+        "badge": "G"
+      },
+      {
+        "id": "surgery-port-site",
+        "label": "Port site",
+        "tool": "circle",
+        "colour": "#111827",
+        "width": 3,
+        "badge": "Po"
+      },
+      {
+        "id": "surgery-catheter-line",
+        "label": "Catheter / line",
+        "tool": "curve",
+        "colour": "#0369a1",
+        "width": 3,
+        "badge": "Ca"
+      },
+      {
+        "id": "surgery-ligation",
+        "label": "Ligation",
+        "tool": "circle",
+        "colour": "#111827",
+        "width": 4,
+        "badge": "Li"
+      },
+      {
+        "id": "surgery-clip",
+        "label": "Clip",
+        "tool": "line",
+        "colour": "#111827",
+        "width": 5,
+        "badge": "Cl"
+      },
+      {
+        "id": "surgery-staple-line",
+        "label": "Staple line",
+        "tool": "line",
+        "strokeStyle": "stapled",
+        "colour": "#111827",
+        "width": 3,
+        "badge": "SL"
+      },
+      {
+        "id": "surgery-mesh",
+        "label": "Mesh",
+        "tool": "polygon",
+        "fillPattern": "lattice",
+        "colour": "#0f766e",
+        "width": 2,
+        "badge": "Me"
+      },
+      {
+        "id": "surgery-implant",
+        "label": "Implant / prosthesis",
+        "tool": "polygon",
+        "colour": "#0f766e",
+        "width": 3,
+        "badge": "Im"
+      },
+      {
+        "id": "surgery-graft",
+        "label": "Graft",
+        "tool": "polygon",
+        "fillPattern": "hatch",
+        "colour": "#0f766e",
+        "width": 2,
+        "badge": "Gr"
+      },
+      {
+        "id": "surgery-flap",
+        "label": "Flap",
+        "tool": "polygon",
+        "strokeStyle": "dashed",
+        "colour": "#b45309",
+        "width": 3,
+        "badge": "Fl"
+      },
+      {
+        "id": "surgery-amputation-level",
+        "label": "Amputation level",
+        "tool": "line",
+        "colour": "#dc2626",
+        "width": 5,
+        "badge": "Am"
       },
       {
         "id": "surgery-area-to-excise",

@@ -10,12 +10,12 @@ import {
   setAllVisible,
   toggleLayer,
 } from "./layers.ts";
-import { DEFAULT_PEN, buildLayer, emptyDocument, type AnnotationDocument, type Layer } from "./model.ts";
+import { DEFAULT_PEN, buildLayer, emptyView, type AnnotationView, type Layer } from "./model.ts";
 
 const mark = (id: string, x: number, y: number): Layer =>
   buildLayer("arrow", [{ x: x - 0.1, y }, { x, y }], DEFAULT_PEN, id)!;
-const doc = (...layers: Layer[]): AnnotationDocument => ({
-  ...emptyDocument({ id: "v", width: 100, height: 100 }),
+const doc = (...layers: Layer[]): AnnotationView => ({
+  ...emptyView({ id: "v", width: 100, height: 100 }),
   layers,
 });
 

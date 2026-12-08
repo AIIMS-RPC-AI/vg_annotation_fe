@@ -4,14 +4,29 @@ Draw on an anatomy diagram inside a CARE questionnaire (retinal tear on a fundus
 
 ## How it plugs in
 
-Registers one question **group**, `vg_annotation_fe.anatomy_annotation`, through `registeredQuestionGroups`. The group has one ordinary `text` child (`annotation`); the drawing is a JSON string (schema v2: normalized coordinates plus a background with intrinsic size) stored as that child's answer by the stock questionnaire submit. No backend change. The builder picks the anatomy template, saved as `styling_metadata.anatomyTemplate` on the group question. The fill page and the response readback both render the canvas (readback adds a summary line and the stored JSON).
+Registers one question **group**, `vg_annotation_fe.anatomy_annotation`, through `registeredQuestionGroups`. The group has one ordinary `text` child (`annotation`); the drawing is a JSON string (schema **v3**) stored as that child's answer by the stock questionnaire submit. No backend change.
+
+**Builder** (saved in the group question's `styling_metadata`): `anatomyTemplate` (picked from a list grouped by body area), `defaultViews` (which of that template's views start enabled; changing the template resets it to the first view; at least one stays ticked) and `layout` (default 1-up or 2-up). Unset or stale values fall back to the first template, its first view and 1-up.
+
+**Fill**: a chip row of the enabled views (x removes a view that has no marks; a view with marks is locked until cleared) plus **Add view**, a searchable picker of all 226 outlines grouped by body area and template, with thumbnails, so the clinician can add or swap views from any template. A 1-up / 2-up switch lays the canvases out (2-up wraps into rows of two and falls back to one column on narrow screens; 1-up shows tabs with a mark count each). One shared toolbar acts on the **active** canvas (click or focus a canvas to activate it; marked with a ring). Undo, redo, zoom and the mark list are per view; number markers are numbered per view. A full-screen button uses the native Fullscreen API, with a fixed overlay (and its own close button) where it is missing.
+
+Payload v3 (no v2 reader; the format is still in development):
+
+```json
+{ "version": 3, "layout": 2,
+  "views": [
+    { "background": { "imageId": "retina-posterior-pole-od", "width": 1200, "height": 1200 },
+      "layers": [ { "id": "...", "tool": "circle", "label": "", "color": "#dc2626", "strokeWidth": 3,
+                    "center": { "x": 0.5, "y": 0.5 }, "radiusX": 0.1, "radiusY": 0.1 } ] },
+    { "background": { "imageId": "retina-posterior-pole-os", "width": 1200, "height": 1200 }, "layers": [] } ] }
+```
+
+One `views` entry per enabled view (marks or not), unique `imageId`, coordinates normalized to that view. An answer with no marks anywhere is cleared, not stored.
 
 ## Features (ported from the EMR annotator)
 
-Tools: freehand, line, arrow, callout (text plus leader arrow), curve (smoothed, click points), circle/ellipse, polygon (click points, click the first point to close), text, pan; symbol stamps. Style: preset clinical palette plus custom picker, pen width, solid/dashed/sutured/stapled lines, hatch/crosshatch/lattice fills, text size. Numbered gutter markers with leader lines. Mark list: select (highlights on the canvas), rename the note, show/hide, show/hide all, reorder, delete. Undo/redo, zoom 50-300% with pan. Read-only readback shows the drawing plus the mark list.
-Not ported: moving or reshaping an existing mark (EMR has none; its "lock" is a placeholder), layer lock, class labels, template favourites, print layout.
-
-Payload stays schema v2; additions are optional (`visible`, tool `callout`/`curve`/`polygon`, stroke style `stapled`), so earlier stored drawings still parse.
+Toolbar: icon buttons in groups (view: select, pan, canvas lock, zoom, full screen, number markers, 1/2-up; draw: freehand, line, arrow, curve, circle/ellipse, rectangle, polygon, stamp list; text: text, callout, text size; outline and fill: colour, width, line style, corner shape, fill pattern and colour; history). Controls that do not apply to the active tool are disabled. Lock makes a drag pan instead of draw. Stamps are listed under Findings / Retina / Surgery (Retina first on eye outlines), filterable. Numbered gutter markers with leader lines. Mark list: select (highlights on the canvas), rename the note, show/hide, show/hide all, reorder, delete.
+Not ported: moving or reshaping an existing mark (EMR has none), layer lock, class labels, template favourites, print layout.
 
 ## Develop
 
@@ -27,10 +42,36 @@ npm run build
 
 ## Layout
 
-- `src/annotation/model.ts` payload, validation, geometry (pure)
-- `src/annotation/templates.ts`, `templateData.ts`, `svg/` 45 outline views in 12 templates (ported from EMR, MIT)
+- `src/annotation/model.ts` payload, validation, geometry (pure); `layers.ts` mark list and marker layout (pure)
+- `src/annotation/templates.ts`, `templateData.ts`, `svg/` 226 outline views in 43 templates (generated from EMR, MIT; see below)
 - `src/annotation/symbolData.ts` retina, general-findings, surgery stamps (unreviewed clinical conventions)
-- `src/annotation/AnnotationCanvas.tsx`, `LayerShape.tsx` SVG canvas
+- `src/annotation/AnnotationCanvas.tsx` multi-view shell (chips, layout, shared toolbar, history, full screen, view picker); `ViewCanvas.tsx` one view's gestures; `Toolbar.tsx`, `icons.tsx`, `LayerShape.tsx`
 - `src/AnnotationInput.tsx`, `AnnotationBuilder.tsx` the group's fill and builder components
 
+## Anatomy outlines (synced from EMR)
+
+`templateData.ts`, `templateAreas.ts`, `svg/` and the `anno__template_*` / `anno__view_*` keys in `public/locale/en.json` are generated; do not edit them by hand.
+
+```bash
+npm run sync:emr -- [--emr <EMR repo>] [--careui <careui checkout>]   # EMR also via $EMR_REPO; default ../../../../EMR
+```
+
+It reads `packages/emr-controller/src/recipes/anatomy/*.recipes.ts` and the matching SVGs, orders the 12 original templates first, then the rest by body area, and with `--careui` mirrors the data, SVGs and picker labels into careui's `anatomy-annotation/` template. An id that already ships must keep its asset, size and SVG bytes (saved drawings are tied to them); any difference aborts the run.
+
+All outlines are **unreviewed clinical schematics** (EMR provenance: "Project-internal", `reviewStatus: unreviewed`). They are drawing backgrounds, not validated anatomical references; a clinical reviewer must sign off before any is treated as authoritative. New template and group labels live in `GROUPS` in the script.
+
 Not done: PNG snapshot as an encounter file (needs the file-upload token flow; the drawing is in the answer JSON).
+
+## Supported screens
+
+The minimum supported phone width is 360px (CSS). At that width CARE's form card leaves the
+annotation about 280px, and the one-row phone toolbar (tool, undo, lock view, move, finish,
+cancel, More) is sized to fit it without wrapping. Below 360px the row may wrap but no control
+is hidden.
+
+## View order and removal
+
+Views keep the order they were added in, except that a right/left (OD/OS) pair always sits
+together, right (OD) first, ahead of single views. There is no manual reordering. Each image has
+a remove (trash) button at its bottom-right corner; it is disabled while the view has marks or
+is the only view.
