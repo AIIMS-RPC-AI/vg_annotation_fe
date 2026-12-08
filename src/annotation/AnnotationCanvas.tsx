@@ -491,7 +491,7 @@ export function AnnotationCanvas({
                   style={{ height: 36, minWidth: 36 }}
                   onClick={() => pickLayout(n)}
                 >
-                  {n === 1 ? "1" : `${shown.length}`}
+                  {n === 1 ? "1" : "N"}
                 </button>
               );
             })}
